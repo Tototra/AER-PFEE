@@ -1,0 +1,94 @@
+# Règles métier CVC — Coach IA GTB
+# À valider par les techniciens AER (Sprint T7.2)
+#
+# Conventions :
+#   - id : snake_case unique
+#   - condition : expression Python évaluée dans un sandbox restreint
+#                 fonctions disponibles : measurement(point_name), abs, min, max
+#   - duration_minutes : durée pendant laquelle la condition doit être vraie
+#   - severity : low | medium | high | critical
+#   - energy_impact_kwh_per_day : estimation impact si non corrigé
+
+- id: deriv_setpoint_heating
+  label: "Dérive consigne chauffage"
+  description: "Écart température ambiante / consigne > 2°C pendant > 1h"
+  when:
+    equipment_type: boiler
+    condition: "abs(measurement('zone_temp') - measurement('zone_setpoint')) > 2"
+    duration_minutes: 60
+  then:
+    severity: medium
+    action: "Vérifier vanne 3 voies, sonde ambiance et programme horaire"
+    energy_impact_kwh_per_day: 8
+
+- id: equipment_active_off_hours
+  label: "Équipement actif hors plage d'occupation"
+  description: "Équipement en marche en dehors des horaires programmés"
+  when:
+    equipment_type: ahu
+    condition: "measurement('run_status') == 1 and not occupied"
+    duration_minutes: 30
+  then:
+    severity: medium
+    action: "Vérifier programme horaire et capteur de présence"
+    energy_impact_kwh_per_day: 15
+
+- id: heat_exchanger_fouling
+  label: "Encrassement échangeur"
+  description: "ΔT entrée/sortie échangeur < 2K sur 4h en charge nominale"
+  when:
+    equipment_type: heat_exchanger
+    condition: "abs(measurement('t_in') - measurement('t_out')) < 2 and measurement('flow') > 5"
+    duration_minutes: 240
+  then:
+    severity: medium
+    action: "Programmer nettoyage chimique de l'échangeur"
+    energy_impact_kwh_per_day: 20
+
+- id: high_co2_occupied_zone
+  label: "Taux CO₂ élevé en zone occupée"
+  description: "CO₂ > 1000 ppm en période d'occupation"
+  when:
+    equipment_type: ahu
+    condition: "measurement('zone_co2') > 1000 and occupied"
+    duration_minutes: 15
+  then:
+    severity: high
+    action: "Augmenter débit d'air neuf, vérifier filtre et registre"
+    energy_impact_kwh_per_day: 3
+
+- id: pump_runtime_excessive
+  label: "Pompe sollicitée en permanence"
+  description: "Pompe à 100% sur 12h consécutives"
+  when:
+    equipment_type: pump
+    condition: "measurement('speed_pct') > 95"
+    duration_minutes: 720
+  then:
+    severity: medium
+    action: "Vérifier ouverture des vannes aval et équilibrage du réseau"
+    energy_impact_kwh_per_day: 12
+
+- id: low_dhw_temperature
+  label: "Température ECS basse — risque légionelle"
+  description: "Température eau chaude sanitaire < 55°C"
+  when:
+    equipment_type: dhw_tank
+    condition: "measurement('tank_temp') < 55"
+    duration_minutes: 60
+  then:
+    severity: critical
+    action: "Vérifier production ECS et déclencher choc thermique > 60°C"
+    energy_impact_kwh_per_day: 0
+
+- id: outside_temp_setpoint_inconsistency
+  label: "Consigne incohérente avec météo extérieure"
+  description: "Consigne chauffage active alors que T° ext > 18°C"
+  when:
+    equipment_type: boiler
+    condition: "measurement('outside_temp') > 18 and measurement('run_status') == 1"
+    duration_minutes: 120
+  then:
+    severity: low
+    action: "Vérifier loi d'eau et point d'arrêt automatique du chauffage"
+    energy_impact_kwh_per_day: 25
